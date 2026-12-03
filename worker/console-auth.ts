@@ -1,13 +1,14 @@
 import type { MiddlewareHandler } from 'hono';
 import type { Env, Variables } from './types';
 import { verifyFirebaseIdToken } from './firebase-auth';
-import { jsonError } from './utils';
+import { jsonError, organisationDisabled } from './utils';
 
 type MemberRow = {
   user_id: string;
   organisation_id: string;
   role: 'owner' | 'member';
   email_verified: number;
+  email: string;
 };
 
 export const consoleAuth: MiddlewareHandler<{ Bindings: Env; Variables: Variables }> = async (c, next) => {
@@ -23,7 +24,7 @@ export const consoleAuth: MiddlewareHandler<{ Bindings: Env; Variables: Variable
   }
 
   const member = await c.env.DB.prepare(
-    `SELECT m.user_id, m.organisation_id, m.role, u.email_verified
+    `SELECT m.user_id, m.organisation_id, m.role, COALESCE(u.admin_email_verified_override,u.email_verified) email_verified, COALESCE(u.admin_email_override,u.email) email
      FROM users u
      JOIN organisation_members m ON m.user_id = u.id
      WHERE u.firebase_uid = ?
@@ -32,13 +33,14 @@ export const consoleAuth: MiddlewareHandler<{ Bindings: Env; Variables: Variable
     .bind(claims.sub)
     .first<MemberRow>();
   if (!member) return jsonError(c, 403, 'account_not_provisioned', 'Complete sign-in before using the console.');
+  if (await organisationDisabled(c.env.DB, member.organisation_id)) return jsonError(c, 403, 'account_disabled', 'This account is disabled.');
 
   c.set('consoleAuth', {
     userId: member.user_id,
     organisationId: member.organisation_id,
     role: member.role,
     firebaseUid: claims.sub,
-    email: claims.email,
+    email: member.email,
     emailVerified: Boolean(member.email_verified),
     authTime: claims.auth_time,
   });

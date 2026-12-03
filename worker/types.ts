@@ -12,6 +12,11 @@ export interface Env {
   TURNSTILE_ALLOWED_HOSTNAMES?: string;
   ALLOWED_CORS_ORIGINS?: string;
   ENVIRONMENT?: string;
+  ADMIN_EMAILS?: string;
+  ADMIN_ALERT_EMAIL?: string;
+  RESEND_API_KEY?: string;
+  ADMIN_ALERT_FROM?: string;
+  ADMIN_TOTP_ENCRYPTION_KEY?: string;
 }
 
 export type AuthContext = {
@@ -33,6 +38,7 @@ export type Variables = {
   auth: AuthContext;
   consoleAuth: ConsoleAuthContext;
   requestId: string;
+  adminEmail: string;
 };
 
 export type InboxRow = {

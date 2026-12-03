@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
 import type { Env, Variables } from './types';
-import { jsonError, sha256, timingSafeEqual } from './utils';
+import { jsonError, organisationDisabled, sha256, timingSafeEqual } from './utils';
 
 type KeyRow = {
   id: string;
@@ -37,9 +37,9 @@ export const apiAuth: MiddlewareHandler<{ Bindings: Env; Variables: Variables }>
     .bind(prefix)
     .first<KeyRow>();
   if (!row) return jsonError(c, 401, 'invalid_api_key', 'The API key is invalid or revoked.');
-
   const incomingHash = await sha256(token);
   if (!timingSafeEqual(incomingHash, row.secret_hash)) return jsonError(c, 401, 'invalid_api_key', 'The API key is invalid or revoked.');
+  if (await organisationDisabled(c.env.DB, row.organisation_id)) return jsonError(c, 403, 'account_disabled', 'This account is disabled.');
 
   const [keyAllowed, orgAllowed] = await Promise.all([
     consumeRateLimit(c.env.DB, `key:${row.id}`, 120),

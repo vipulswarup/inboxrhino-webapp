@@ -12,7 +12,7 @@ import {
   encodeCursor,
   deleteObjects,
   organisationPlan,
-  planLimits,
+  organisationLimits,
   generatedPrefix,
   jsonError,
   normalizePrefix,
@@ -225,12 +225,13 @@ consoleApp.post('/session', async (c) => {
     .bind(membership.organisation_id)
     .first<{ id: string; name: string; plan: string }>();
 
+  const profile = await c.env.DB.prepare('SELECT COALESCE(admin_email_override,email) email, COALESCE(admin_display_name_override,display_name) display_name, COALESCE(admin_email_verified_override,email_verified) email_verified FROM users WHERE id=?').bind(userId).first<{email:string;display_name:string|null;email_verified:number}>();
   return c.json({
     user: {
       id: userId,
-      email: claims.email.toLowerCase(),
-      display_name: claims.name ?? null,
-      email_verified: claims.email_verified,
+      email: profile?.email ?? claims.email.toLowerCase(),
+      display_name: profile?.display_name ?? claims.name ?? null,
+      email_verified: Boolean(profile?.email_verified ?? claims.email_verified),
     },
     organisation,
     role: membership.role,
@@ -238,6 +239,22 @@ consoleApp.post('/session', async (c) => {
 });
 
 consoleApp.use('/*', consoleAuth);
+
+consoleApp.post('/events', async (c) => {
+  const body = await c.req.json<{ event?: string; route?: string }>();
+  const allowed = new Set(['page_view','inbox.create','inbox.delete','message.delete','message.view','api_key.create','api_key.revoke','settings.update','usage.view']);
+  if (!body.event || !allowed.has(body.event)) return jsonError(c, 422, 'invalid_event', 'Unsupported activity event.');
+  const auth = c.get('consoleAuth'); const now = Date.now();
+  const route=(body.route ?? '').replace(/[^a-zA-Z0-9/_-]/g,'').slice(0,120);
+  const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
+  await c.env.DB.batch([
+    c.env.DB.prepare('INSERT INTO admin_events (id,account_id,category,event_name,route,created_at,expires_at) VALUES (?,?,?,?,?,?,?)')
+      .bind(randomId('evt'), auth.organisationId, 'console', body.event, route, now, now + 365 * 86400000),
+    c.env.DB.prepare(`INSERT INTO daily_console_counts (account_id,day,route,event_name,event_count) VALUES (?,?,?,?,1)
+      ON CONFLICT(account_id,day,route,event_name) DO UPDATE SET event_count=event_count+1`).bind(auth.organisationId,day,route,body.event),
+  ]);
+  return c.json({ ok:true },202);
+});
 
 consoleApp.get('/me', (c) => {
   const auth = c.get('consoleAuth');
@@ -397,7 +414,7 @@ consoleApp.get('/usage', async (c) => {
   ]);
   const active = inboxes?.count ?? 0;
   const received = usage?.received_count ?? 0;
-  const limits = planLimits(plan);
+  const limits = await organisationLimits(c.env.DB, organisationId);
   return c.json({
     plan,
     period: { starts_at: period.startsAt.toISOString(), ends_at: period.endsAt.toISOString() },
@@ -478,7 +495,7 @@ consoleApp.post('/inboxes', async (c) => {
          SELECT ?, ?, 'dom_test', ?, ?, NULL, 'provisioning', ?
          WHERE (SELECT COUNT(*) FROM inboxes WHERE organisation_id = ? AND status IN ('active', 'provisioning')) < ?`,
       )
-        .bind(row.id, organisationId, localPart, address, now, organisationId, planLimits(await organisationPlan(c.env.DB, organisationId)).inboxes)
+        .bind(row.id, organisationId, localPart, address, now, organisationId, (await organisationLimits(c.env.DB, organisationId)).inboxes)
         .run();
       if ((result.meta.changes ?? 0) === 0) return jsonError(c, 409, 'inbox_quota_exceeded', 'Active inbox quota exceeded.');
       reserved = true;

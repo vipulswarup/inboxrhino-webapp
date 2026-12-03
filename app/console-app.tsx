@@ -61,8 +61,19 @@ export function ConsoleApp() {
   const { activeInbox } = mailbox;
   const messages = mailbox.messages.map((message) => mapApiMessage(message, mailbox.detail?.id === message.id ? mailbox.detail : undefined));
   const getToken = auth.getIdToken;
+  const currentSession = auth.session;
   const isOwner = auth.session?.role === 'owner';
   const verified = auth.session?.user.email_verified ?? false;
+
+  const trackEvent = useCallback(async (event: string, route = `/console/${panel}`) => {
+    if (!currentSession) return;
+    try {
+      const token = await getToken();
+      await consoleFetch('/console/events', token, { method: 'POST', body: JSON.stringify({ event, route }) });
+    } catch { /* Analytics must not interrupt customer workflows. */ }
+  }, [currentSession, getToken, panel]);
+
+  useEffect(() => { void trackEvent('page_view'); }, [trackEvent]);
 
   const loadUsage = useCallback(async () => {
     if (!verified) return;
@@ -106,6 +117,7 @@ export function ConsoleApp() {
         { method: 'POST', body: JSON.stringify(prefix ? { prefix } : {}) },
       );
       mailbox.addInbox(payload.data);
+      void trackEvent('inbox.create');
       void loadUsage().catch(reportError);
       setError('');
       formElement.reset();
@@ -118,6 +130,7 @@ export function ConsoleApp() {
     const token = await auth.getIdToken();
     await consoleFetch<null>(`/console/inboxes/${inboxId}`, token, { method: 'DELETE' });
     mailbox.removeInbox(inboxId);
+    void trackEvent('inbox.delete');
     await loadUsage();
   };
 
@@ -125,6 +138,7 @@ export function ConsoleApp() {
     const token = await auth.getIdToken();
     await consoleFetch<null>(`/console/messages/${messageId}`, token, { method: 'DELETE' });
     mailbox.removeMessage(messageId);
+    void trackEvent('message.delete');
   };
 
   const createApiKey = async (event: FormEvent<HTMLFormElement>) => {
@@ -140,6 +154,7 @@ export function ConsoleApp() {
         { method: 'POST', body: JSON.stringify({ name }) },
       );
       reveal(payload.data.id, payload.data.api_key);
+      void trackEvent('api_key.create');
       setError('');
       await loadApiKeys();
       formElement.reset();
@@ -152,6 +167,7 @@ export function ConsoleApp() {
     try {
       const token = await auth.getSensitiveActionToken();
       await consoleFetch<null>(`/console/api-keys/${keyId}`, token, { method: 'DELETE' });
+      void trackEvent('api_key.revoke');
       clearIfRevoked(keyId);
       setError('');
       await loadApiKeys();
@@ -197,7 +213,7 @@ export function ConsoleApp() {
       lastUpdated={mailbox.lastUpdated?.toLocaleTimeString()}
       onRefresh={refresh}
       selectedMessageId={mailbox.selectedMessageId}
-      onSelectMessage={mailbox.selectMessage}
+      onSelectMessage={(messageId) => { mailbox.selectMessage(messageId); void trackEvent('message.view'); }}
       detailError={mailbox.detailError}
       onRetryMessage={mailbox.refresh}
       onRefreshVerification={() => runAction(auth.refreshSession)}

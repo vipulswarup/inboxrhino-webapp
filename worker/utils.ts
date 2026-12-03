@@ -11,9 +11,21 @@ export function planLimits(plan: string) {
   return plan === 'starter' ? { inboxes: STARTER_INBOX_LIMIT, emails: STARTER_EMAIL_LIMIT } : { inboxes: FREE_INBOX_LIMIT, emails: FREE_EMAIL_LIMIT };
 }
 export async function organisationPlan(db: D1Database, organisationId: string) {
-  const row = await db.prepare('SELECT plan FROM organisations WHERE id = ?').bind(organisationId).first<{ plan: string }>();
+  const row = await db.prepare(`SELECT COALESCE(CASE WHEN (a.plan_effective_at IS NULL OR a.plan_effective_at <= ?) THEN a.plan END, o.plan) plan
+    FROM organisations o LEFT JOIN account_overrides a ON a.organisation_id=o.id WHERE o.id=?`).bind(Date.now(), organisationId).first<{ plan: string }>();
   if (!row) throw new Error('Organisation not found');
   return row.plan;
+}
+export async function organisationLimits(db: D1Database, organisationId: string) {
+  const plan = await organisationPlan(db, organisationId);
+  const defaults = planLimits(plan);
+  const override = await db.prepare('SELECT inbox_limit,email_limit FROM account_overrides WHERE organisation_id=? AND (quota_expires_at IS NULL OR quota_expires_at>?)')
+    .bind(organisationId, Date.now()).first<{ inbox_limit: number | null; email_limit: number | null }>();
+  return { inboxes: override?.inbox_limit ?? defaults.inboxes, emails: override?.email_limit ?? defaults.emails };
+}
+export async function organisationDisabled(db: D1Database, organisationId: string) {
+  const row = await db.prepare('SELECT disabled FROM account_overrides WHERE organisation_id=?').bind(organisationId).first<{ disabled: number }>();
+  return Boolean(row?.disabled);
 }
 
 export const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;

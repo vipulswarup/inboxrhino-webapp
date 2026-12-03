@@ -151,11 +151,25 @@ Mint codes with `node scripts/create-access-code.mjs [count] [note] [days-valid]
 
 ## Operational notes
 
-- The scheduled cleanup runs daily at `02:17 UTC` and drains all complete 500-message batches before pruning expired idempotency, rate-limit, long-poll, audit, and quarantine records.
+- The scheduled task runs daily at `02:17 UTC`, drains all complete 500-message batches, prunes expired idempotency/rate-limit/long-poll/audit/analytics records, and evaluates admin alerts.
 - Creating an inbox reserves a D1 row before its Cloudflare routing rule is created. Failed provisioning removes both the reservation and idempotency placeholder.
 - Inbound quota is reserved atomically before MIME parsing. Failed parsing or persistence releases the reservation.
 - Message bodies and attachments have no application-level backup and are irrecoverable after deletion. D1 Time Travel is the metadata disaster-recovery mechanism.
 - Attachment downloads are authenticated, forced with `Content-Disposition: attachment`, marked `nosniff`, and are not malware-scanned.
+
+
+## Admin console
+
+The private admin console is available at `/admin`. It requires a Firebase account with a verified email, an admin roster entry, a server-verified TOTP enrollment, and a short-lived admin session. Admin session credentials remain in memory in the browser; refreshing requires TOTP verification again. TOTP seeds are encrypted in D1 with AES-GCM, and recovery codes are stored as hashes.
+
+Before deploying the API Worker:
+
+1. Apply D1 migrations with `npm run db:migrate:remote`.
+2. Set the `ADMIN_EMAILS` Worker secret to a comma-separated list of initial admin email addresses with `npx wrangler secret put ADMIN_EMAILS --config wrangler.backend.jsonc`. These addresses must use verified Firebase accounts. Designated admins can then manage the roster in `/admin`.
+3. Create and set the TOTP encryption key: `openssl rand -hex 32`, then `npx wrangler secret put ADMIN_TOTP_ENCRYPTION_KEY --config wrangler.backend.jsonc`. Keep the value stable; changing it requires admins to enroll TOTP again.
+4. For email alerts, set `RESEND_API_KEY` as a Worker secret and set `ADMIN_ALERT_FROM` to a sender verified with Resend. Without these two settings, alerts still appear in the console but email is not sent. Configure Firebase Authentication monitoring/alerts for failed admin sign-ins in the Firebase/Google Cloud project.
+
+The console captures account and endpoint activity without recording API request or response bodies, route parameters, mailbox fields, or attachment metadata. Support views expose only daily message counts and the latest received timestamp. Aggregate message counts are retained; detailed analytics and admin audit events expire after one year.
 
 ## Live console
 
@@ -183,7 +197,7 @@ The test suite covers console-generated API key → API-created mailbox → MIME
 
 ## Next milestones
 
-Phase A's sign-in, console, key management and public documentation are implemented. Complete production smoke testing for each release and address any operational issues before paid billing. Phase B remains INR checkout, paid quotas, multi-user organisations and optional TOTP MFA; those are separate from the free console release.
+Phase A's sign-in, console, key management and public documentation are implemented. Complete production smoke testing for each release and address any operational issues before paid billing. Phase B remains INR checkout, paid quotas and multi-user organisations.
 
 ## Launch readiness (22 November 2026)
 

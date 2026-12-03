@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import PostalMime, { type Address } from 'postal-mime';
 import { apiAuth } from './auth';
 import { consoleApp } from './console';
+import { adminApp, evaluateAdminAlerts, recordApiActivity } from './admin';
 import { createEmailRoute, deleteEmailRoute, EmailRoutingError } from './email-routing';
 import { consumeRateLimit } from './rate-limit';
 import type { AttachmentRow, Env, InboxRow, MessageRow, Variables } from './types';
@@ -15,7 +16,8 @@ import {
   deleteObjects,
   AUDIT_RETENTION_MS,
   organisationPlan,
-  planLimits,
+  organisationLimits,
+  organisationDisabled,
   EMAIL_BURST_WINDOW_MS,
   generatedPrefix,
   IDEMPOTENCY_MS,
@@ -152,6 +154,21 @@ app.post('/setup', async (c) => {
 });
 
 app.route('/console', consoleApp);
+app.route('/admin', adminApp);
+
+app.use('/v1/*', async (c, next) => {
+  const started = Date.now();
+  try { await next(); }
+  catch (error) {
+    const auth = c.get('auth');
+    const route = (c.req.routePath || '/unmatched').replace(/\?.*$/, '');
+    c.executionCtx.waitUntil(recordApiActivity(c.env, c.req.raw, 500, Date.now() - started, auth?.organisationId ?? null, route, auth?.keyId ?? null).catch(() => undefined));
+    throw error;
+  }
+  const auth = c.get('auth');
+  const route = (c.req.routePath || '/unmatched').replace(/\?.*$/, '');
+  c.executionCtx.waitUntil(recordApiActivity(c.env, c.req.raw, c.res.status, Date.now() - started, auth?.organisationId ?? null, route, auth?.keyId ?? null).catch(() => undefined));
+});
 
 app.use('/v1/*', apiAuth);
 
@@ -252,7 +269,7 @@ app.post('/v1/inboxes', async (c) => {
          SELECT ?, ?, 'dom_test', ?, ?, NULL, 'provisioning', ?
          WHERE (SELECT COUNT(*) FROM inboxes WHERE organisation_id = ? AND status IN ('active', 'provisioning')) < ?`,
       )
-        .bind(row.id, organisationId, localPart, address, now, organisationId, planLimits(await organisationPlan(c.env.DB, organisationId)).inboxes)
+        .bind(row.id, organisationId, localPart, address, now, organisationId, (await organisationLimits(c.env.DB, organisationId)).inboxes)
         .run();
       if ((result.meta.changes ?? 0) === 0) {
         await releaseIdempotency();
@@ -606,7 +623,7 @@ app.get('/v1/usage', async (c) => {
   ]);
   const active = inboxes?.count ?? 0;
   const received = usage?.received_count ?? 0;
-  const limits = planLimits(plan);
+  const limits = await organisationLimits(c.env.DB, organisationId);
   return c.json({
     plan,
     period: { starts_at: period.startsAt.toISOString(), ends_at: period.endsAt.toISOString() },
@@ -647,6 +664,7 @@ export async function receiveEmail(message: ForwardableEmailMessage, env: Env) {
     message.setReject('Recipient address rejected');
     return;
   }
+  if (await organisationDisabled(env.DB,inbox.organisation_id)) { message.setReject('Recipient account is disabled'); return; }
 
   const inboxBurst = await consumeRateLimit(env.DB, `mail:inbox:${inbox.id}`, INBOX_BURST_LIMIT, EMAIL_BURST_WINDOW_MS);
   if (!inboxBurst.allowed) {
@@ -670,7 +688,7 @@ export async function receiveEmail(message: ForwardableEmailMessage, env: Env) {
      ON CONFLICT(organisation_id, period_start) DO UPDATE SET received_count = received_count + 1
      WHERE received_count < ?`,
   )
-    .bind(inbox.organisation_id, period.key, planLimits(await organisationPlan(env.DB, inbox.organisation_id)).emails)
+    .bind(inbox.organisation_id, period.key, (await organisationLimits(env.DB, inbox.organisation_id)).emails)
     .run();
   if ((reservation.meta.changes ?? 0) === 0) {
     message.setReject('Monthly recipient quota exceeded');
@@ -746,6 +764,10 @@ export async function receiveEmail(message: ForwardableEmailMessage, env: Env) {
         now + RETENTION_MS,
       ),
     ];
+    const receivedDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now));
+    statements.push(env.DB.prepare(`INSERT INTO daily_message_counts (organisation_id, day, message_count, most_recent_received_at)
+      VALUES (?, ?, 1, ?) ON CONFLICT(organisation_id, day) DO UPDATE SET message_count=message_count+1, most_recent_received_at=MAX(COALESCE(most_recent_received_at,0),excluded.most_recent_received_at)`)
+      .bind(inbox.organisation_id, receivedDay, now));
     for (const attachment of attachmentRows) {
       statements.push(
         env.DB.prepare(
@@ -812,6 +834,9 @@ export async function cleanup(env: Env) {
     env.DB.prepare('DELETE FROM rate_limits WHERE expires_at <= ?').bind(now),
     env.DB.prepare('DELETE FROM long_polls WHERE expires_at <= ?').bind(now),
     env.DB.prepare('DELETE FROM audit_events WHERE expires_at <= ?').bind(now),
+    env.DB.prepare('DELETE FROM admin_events WHERE expires_at <= ?').bind(now),
+    env.DB.prepare('DELETE FROM admin_audit WHERE expires_at <= ?').bind(now),
+    env.DB.prepare('DELETE FROM admin_sessions WHERE expires_at <= ?').bind(now),
   ]);
 }
 
@@ -819,6 +844,6 @@ export default {
   fetch: app.fetch,
   email: receiveEmail,
   scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(cleanup(env));
+    ctx.waitUntil(Promise.all([cleanup(env), evaluateAdminAlerts(env)]));
   },
 } satisfies ExportedHandler<Env>;
