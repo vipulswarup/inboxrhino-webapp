@@ -12,6 +12,7 @@ export const metadata: Metadata = pageMeta(
 const tools = [
   ['List active inboxes', 'list_inboxes', 'List my active InboxRhino test inboxes and show their addresses.'],
   ['Get inbox details', 'get_inbox', 'Show me the details of my checkout test inbox.'],
+  ['List recent emails', 'list_emails', 'Show the 10 most recent emails in my checkout test inbox, with their subjects and received times.'],
   ['Find or wait for one email', 'wait_for_email', 'Wait up to 60 seconds for an email with “Order confirmation” in the subject in my checkout test inbox. Show the sender and subject.'],
   ['Read a message by ID', 'get_email', 'Read the InboxRhino message with this ID and summarize its text.'],
   ['Check usage', 'get_usage', 'How many active inboxes do I have, and how much of my monthly received email quota have I used?'],
@@ -44,6 +45,15 @@ export default function McpDocsPage() {
         </p>
       </section>
 
+      <section aria-labelledby="try-it">
+        <h2 id="try-it" className="text-xl font-bold">Try it with a test email</h2>
+        <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-6 text-stone-700">
+          <li>Ask your client to list your active InboxRhino inboxes. Pick an existing test address, or create one in the InboxRhino console.</li>
+          <li>From your email app, send that address a message with a unique subject such as “MCP connection check 123”.</li>
+          <li>Ask your client to wait up to 60 seconds for that subject in the selected inbox. If the message has already arrived, ask for the 10 most recent emails and look for the subject.</li>
+        </ol>
+      </section>
+
       <section aria-labelledby="tools">
         <h2 id="tools" className="text-xl font-bold">What you can ask</h2>
         <dl className="mt-3 divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white">
@@ -60,7 +70,7 @@ export default function McpDocsPage() {
         <p className="mt-3 text-sm leading-6 text-stone-600">
           The connector has read access to your signed-in organisation. Use the{' '}
           <Link href="/docs/api" className="font-bold text-[#0F3D3E] underline">API reference</Link>{' '}
-          for creating or deleting inboxes, listing all messages in an inbox, or downloading attachments.
+          for creating or deleting inboxes, or downloading attachments.
         </p>
       </section>
     </article>
