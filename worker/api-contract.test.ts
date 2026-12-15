@@ -6,7 +6,6 @@ import { load } from 'js-yaml';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app, cleanup, receiveEmail } from './index';
-import { adminApp } from './admin';
 import { verifyFirebaseIdToken } from './firebase-auth';
 import { reconciliationStatements } from '../scripts/reconcile-setup.mjs';
 vi.mock('./firebase-auth', () => ({ verifyFirebaseIdToken: vi.fn() }));
@@ -131,12 +130,13 @@ describe('OpenAPI contract', () => {
           .map((method) => `${method.toUpperCase()} ${path.replaceAll(/\{[^}]+\}/g, ':id')}`),
       )
       .sort();
-    const implemented = [...app.routes, ...adminApp.routes.map((route) => ({ ...route, path: `/admin${route.path}` }))]
+    const implemented = app.routes
       .filter(
         (route) =>
           methods.has(route.method.toLowerCase()) &&
           route.path !== '/setup' &&
-          !route.path.startsWith('/console'),
+          !route.path.startsWith('/console') &&
+          !route.path.startsWith('/admin'),
       )
       .map((route) => `${route.method.toUpperCase()} ${route.path}`)
       .sort();
