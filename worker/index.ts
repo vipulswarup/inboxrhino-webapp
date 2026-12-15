@@ -86,7 +86,7 @@ app.use(
       }
       return '';
     },
-    allowHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'],
+    allowHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'X-Admin-Session'],
     exposeHeaders: ['X-Request-Id'],
     maxAge: 86400,
   }),
