@@ -51,9 +51,9 @@ function consentKey(handle: string) {
   return `mcp-flow:${handle}`;
 }
 
-async function readTransaction(env: McpEnv, handle: string) {
+async function readTransaction(env: McpEnv, handle: string, stage: "started" | "verified") {
   if (!/^[A-Za-z0-9_-]{32,160}$/.test(handle)) return null;
-  return env.OAUTH_KV.get<ConsentTransaction>(consentKey(handle), 'json');
+  return env.OAUTH_KV.get<ConsentTransaction>(`${consentKey(handle)}:${stage}`, 'json');
 }
 
 function hasBrowserBinding(request: Request, handle: string, transaction: ConsentTransaction) {
@@ -75,7 +75,7 @@ async function startAuthorization(request: Request, env: McpEnv) {
   }
 
   const browserBinding = crypto.randomUUID();
-  await env.OAUTH_KV.put(consentKey(consent.handle), JSON.stringify({ authRequest, browserBinding, createdAt: Date.now() } satisfies ConsentTransaction), {
+  await env.OAUTH_KV.put(`${consentKey(consent.handle)}:started`, JSON.stringify({ authRequest, browserBinding, createdAt: Date.now() } satisfies ConsentTransaction), {
     expirationTtl: TXN_TTL_SECONDS,
   });
   const login = new URL('/mcp-connect', appOrigin(env));
@@ -111,7 +111,7 @@ async function continueAuthorization(request: Request, env: McpEnv) {
   if (typeof body.handle !== 'string' || typeof body.id_token !== 'string' || body.id_token.length > 16_384) {
     return json({ error: 'invalid_request' }, 400, headers);
   }
-  const transaction = await readTransaction(env, body.handle);
+  const transaction = await readTransaction(env, body.handle, "started");
   if (!transaction || Date.now() - transaction.createdAt > TXN_TTL_SECONDS * 1000) return json({ error: 'authorization_flow_expired' }, 410, headers);
 
   if (!hasBrowserBinding(request, body.handle, transaction)) return json({ error: 'authorization_flow_expired' }, 401, headers);
@@ -141,7 +141,7 @@ async function continueAuthorization(request: Request, env: McpEnv) {
   if (!principal.userId || !principal.organisationId) return json({ error: 'account_not_provisioned' }, 403, headers);
   if (!principal.emailVerified) return json({ error: 'email_not_verified' }, 403, headers);
 
-  await env.OAUTH_KV.put(consentKey(body.handle), JSON.stringify({ ...transaction, principal } satisfies ConsentTransaction), {
+  await env.OAUTH_KV.put(`${consentKey(body.handle)}:verified`, JSON.stringify({ ...transaction, principal } satisfies ConsentTransaction), {
     expirationTtl: Math.max(60, Math.ceil((TXN_TTL_SECONDS * 1000 - (Date.now() - transaction.createdAt)) / 1000)),
   });
   return json({ consent_url: `${env.MCP_PUBLIC_URL}/authorize/consent?handle=${encodeURIComponent(body.handle)}` }, 200, headers);
@@ -149,7 +149,7 @@ async function continueAuthorization(request: Request, env: McpEnv) {
 
 async function showConsent(request: Request, env: McpEnv) {
   const handle = new URL(request.url).searchParams.get('handle') ?? '';
-  const transaction = await readTransaction(env, handle);
+  const transaction = await readTransaction(env, handle, "verified");
   if (!transaction?.principal || !hasBrowserBinding(request, handle, transaction)) return html('<h1>Sign in required</h1><p>Return to the connection window and sign in to InboxRhino.</p>', 401);
 
   let description;
@@ -170,12 +170,13 @@ async function showConsent(request: Request, env: McpEnv) {
 async function finishConsent(request: Request, env: McpEnv, deny = false) {
   const form = await request.formData();
   const handle = String(form.get('handle') ?? '');
-  const transaction = await readTransaction(env, handle);
-  if (!transaction?.principal || !hasBrowserBinding(request, handle, transaction)) return html('<h1>Authorization expired</h1><p>Start the connection again in your MCP client.</p>', 401);
+  const transaction = await readTransaction(env, handle, "verified");
+  if (transaction && !hasBrowserBinding(request, handle, transaction)) return html('<h1>Authorization cookie missing or invalid</h1><p>Start a new connection in the same browser.</p>', 401);
+  if (!transaction?.principal || Date.now() - transaction.createdAt >= TXN_TTL_SECONDS * 1000) return html('<h1>Authorization expired</h1><p>Start the connection again in your MCP client.</p>', 401);
   try {
     if (deny || form.get('decision') === 'deny') {
       const denied = await env.OAUTH_PROVIDER.denyConsent(request, handle);
-      await env.OAUTH_KV.delete(consentKey(handle));
+      await env.OAUTH_KV.delete(`${consentKey(handle)}:verified`);
       denied.headers.set('Cache-Control', 'no-store');
       return new Response(null, { status: 302, headers: denied.headers });
     }
@@ -189,7 +190,7 @@ async function finishConsent(request: Request, env: McpEnv, deny = false) {
       scope: scopes,
       props: { userId: principal.userId, organisationId: principal.organisationId },
     });
-    await env.OAUTH_KV.delete(consentKey(handle));
+    await env.OAUTH_KV.delete(`${consentKey(handle)}:verified`);
     approved.headers.set('Location', redirectTo);
     approved.headers.set('Cache-Control', 'no-store');
     return new Response(null, { status: 302, headers: approved.headers });
