@@ -23,6 +23,16 @@ type ApiEnvelope<T> = { data: T; next_cursor?: string | null };
 
 const TXN_TTL_SECONDS = 600;
 const COOKIE_NAME = '__Host-inboxrhino-mcp-flow';
+const READ_SCOPE = 'inbox:read';
+const WRITE_SCOPE = 'inbox:write';
+const OFFLINE_SCOPE = 'offline_access';
+
+const messageFilters = {
+  subject: z.string().max(300).optional(),
+  sender: z.string().email().max(320).optional(),
+  sender_domain: z.string().max(253).optional(),
+  received_after: z.string().max(64).optional(),
+};
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
@@ -158,12 +168,28 @@ async function showConsent(request: Request, env: McpEnv) {
   } catch {
     return html('<h1>Unable to verify the requesting app</h1><p>Close this page and retry from your MCP client.</p>', 400);
   }
-  const scopeItems = description.scope.map((scope) => `<input type="hidden" name="scope" value="${escapeHtml(scope)}"><li style="margin:8px 0">${escapeHtml(scope)}</li>`).join('');
+  const offlineAccess = description.scope.includes(OFFLINE_SCOPE) ? '<li>Keep this connection available between sessions.</li>' : '';
   const publisher = description.clientDomain
     ? `Published by <strong>${escapeHtml(description.clientDomain)}</strong>.`
     : 'The app publisher is not verified.';
   const localWarning = description.redirectIsLoopback ? '<p><strong>This app will receive its sign-in response on this computer.</strong> Continue only if you started this connection.</p>' : '';
-  const page = `<h1>Connect ${escapeHtml(description.clientName)}?</h1><p>${publisher}</p><p>Authorization will return to <strong>${escapeHtml(description.redirectHost)}</strong>.</p>${localWarning}<p>Signed in as <strong>${escapeHtml(transaction.principal.email)}</strong>.</p><form method="post" action="/authorize/consent"><input type="hidden" name="handle" value="${escapeHtml(handle)}"><p>Permissions requested:</p><ul>${scopeItems}</ul><button name="decision" value="approve" style="padding:10px 18px;background:#0f3d3e;color:white;border:0;border-radius:8px">Allow access</button> <button name="decision" value="deny" formnovalidate formaction="/authorize/consent/deny" style="padding:10px 18px">Deny</button></form><p><a href="https://app.inboxrhino.in/console">Manage your InboxRhino account</a></p>`;
+  const page = `
+    <h1>Connect ${escapeHtml(description.clientName)}?</h1>
+    <p>${publisher}</p>
+    <p>Authorization will return to <strong>${escapeHtml(description.redirectHost)}</strong>.</p>
+    ${localWarning}
+    <p>Signed in as <strong>${escapeHtml(transaction.principal.email)}</strong>.</p>
+    <form method="post" action="/authorize/consent">
+      <input type="hidden" name="handle" value="${escapeHtml(handle)}">
+      <p>Permissions</p>
+      <ul><li>Read inboxes, emails, and usage (<code>${READ_SCOPE}</code>).</li>${offlineAccess}</ul>
+      <p><label><input type="checkbox" name="allow_write" value="yes">
+        Allow this app to create test inboxes and permanently delete inboxes, emails, and their attachments (<code>${WRITE_SCOPE}</code>).
+      </label></p>
+      <button name="decision" value="approve" style="padding:10px 18px;background:#0f3d3e;color:white;border:0;border-radius:8px">Allow access</button>
+      <button name="decision" value="deny" formnovalidate formaction="/authorize/consent/deny" style="padding:10px 18px">Deny</button>
+    </form>
+    <p><a href="https://app.inboxrhino.in/console">Manage your InboxRhino account</a></p>`;
   return html(page);
 }
 
@@ -189,7 +215,9 @@ async function finishConsent(request: Request, env: McpEnv, deny = false) {
       await env.OAUTH_KV.delete(`${consentKey(handle)}:verified`);
       return returnToClient(denied.redirectTo, denied.headers);
     }
-    const scopes = form.getAll('scope').map(String);
+    const scopes = [READ_SCOPE];
+    if (transaction.authRequest.scope.includes(OFFLINE_SCOPE)) scopes.push(OFFLINE_SCOPE);
+    if (form.get('decision') === 'approve' && form.get('allow_write') === 'yes') scopes.push(WRITE_SCOPE);
     const approved = await env.OAUTH_PROVIDER.approveConsent(request, handle, { scope: scopes });
     const { principal } = transaction;
     const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
@@ -221,16 +249,17 @@ function toolText(value: unknown, isError = false) {
   return { content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value) }], ...(isError ? { isError: true } : {}) };
 }
 
-async function apiRequest(env: McpEnv, principal: Principal, path: string, options: { method?: string; body?: unknown } = {}) {
+async function apiRequest(env: McpEnv, principal: Principal, path: string, options: { method?: string; body?: unknown; idempotencyKey?: string } = {}) {
   const method = options.method ?? 'GET';
   const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
-  const request = new Request(`https://api.inboxrhino.in/v1${path}`, {
+  const request = new Request(`https://api.inboxrhino.in${path}`, {
     method,
     headers: bodyText === undefined ? {} : { 'Content-Type': 'application/json' },
     body: bodyText,
   });
   const signed = await signMcpRequest(request, env.MCP_INTERNAL_SECRET, principal.userId, principal.organisationId);
   const headers = new Headers(request.headers);
+  if (options.idempotencyKey !== undefined) headers.set('Idempotency-Key', options.idempotencyKey);
   headers.set('X-InboxRhino-MCP-User', principal.userId);
   headers.set('X-InboxRhino-MCP-Organisation', principal.organisationId);
   headers.set('X-InboxRhino-MCP-Timestamp', signed.timestamp);
@@ -240,6 +269,14 @@ async function apiRequest(env: McpEnv, principal: Principal, path: string, optio
   let payload: unknown;
   try { payload = await response.json(); } catch { payload = { error: { code: 'invalid_api_response', message: 'InboxRhino returned an unreadable response.' } }; }
   return { response, payload };
+}
+
+function messageQuery(values: Record<string, string | undefined>) {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(values)) {
+    if (value) query.set(name, value);
+  }
+  return query;
 }
 
 function messageResult(payload: unknown) {
@@ -256,7 +293,7 @@ function messageResult(payload: unknown) {
   return result;
 }
 
-function buildMcpServer(env: McpEnv, principal: Principal) {
+function buildMcpServer(env: McpEnv, principal: Principal, canWrite: boolean) {
   const server = new McpServer({ name: 'inboxrhino', version: '1.0.0' }, { maxToolInputElements: 32 });
   server.registerTool('list_inboxes', {
     title: 'List InboxRhino inboxes',
@@ -267,7 +304,7 @@ function buildMcpServer(env: McpEnv, principal: Principal) {
     const query = new URLSearchParams();
     if (limit !== undefined) query.set('limit', String(limit));
     if (cursor) query.set('cursor', cursor);
-    const result = await apiRequest(env, principal, `/inboxes${query.size ? `?${query}` : ''}`);
+    const result = await apiRequest(env, principal, `/v1/inboxes${query.size ? `?${query}` : ''}`);
     if (!result.response.ok) return toolText(result.payload, true);
     return toolText(result.payload);
   });
@@ -278,7 +315,7 @@ function buildMcpServer(env: McpEnv, principal: Principal) {
     inputSchema: z.object({ inbox_id: z.string().min(1).max(100) }).strict(),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async ({ inbox_id }) => {
-    const result = await apiRequest(env, principal, `/inboxes/${encodeURIComponent(inbox_id)}`);
+    const result = await apiRequest(env, principal, `/v1/inboxes/${encodeURIComponent(inbox_id)}`);
     return toolText(result.payload, !result.response.ok);
   });
 
@@ -289,12 +326,12 @@ function buildMcpServer(env: McpEnv, principal: Principal) {
       inbox_id: z.string().min(1).max(100),
       limit: z.number().int().min(1).max(100).default(10),
       cursor: z.string().min(1).max(2048).optional(),
+      ...messageFilters,
     }).strict(),
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, async ({ inbox_id, limit, cursor }) => {
-    const query = new URLSearchParams({ limit: String(limit), wait_seconds: '0' });
-    if (cursor) query.set('cursor', cursor);
-    const result = await apiRequest(env, principal, `/inboxes/${encodeURIComponent(inbox_id)}/messages?${query}`);
+  }, async ({ inbox_id, limit, ...filters }) => {
+    const query = messageQuery({ limit: String(limit), wait_seconds: '0', ...filters });
+    const result = await apiRequest(env, principal, `/v1/inboxes/${encodeURIComponent(inbox_id)}/messages?${query}`);
     if (!result.response.ok) return toolText(result.payload, true);
     const page = result.payload as ApiEnvelope<Array<{ id: string; from: { name: string | null; address: string }; subject: string; received_at: string }>>;
     if (!Array.isArray(page?.data)) return toolText(result.payload, true);
@@ -311,19 +348,12 @@ function buildMcpServer(env: McpEnv, principal: Principal) {
     inputSchema: z.object({
       inbox_id: z.string().min(1).max(100),
       wait_seconds: z.number().int().min(0).max(180).default(180),
-      subject: z.string().max(300).optional(),
-      sender: z.string().email().max(320).optional(),
-      sender_domain: z.string().max(253).optional(),
-      received_after: z.string().max(64).optional(),
+      ...messageFilters,
     }).strict(),
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, async ({ inbox_id, wait_seconds, subject, sender, sender_domain, received_after }) => {
-    const query = new URLSearchParams({ limit: '1', wait_seconds: String(wait_seconds), include: 'content' });
-    if (subject) query.set('subject', subject);
-    if (sender) query.set('sender', sender);
-    if (sender_domain) query.set('sender_domain', sender_domain);
-    if (received_after) query.set('received_after', received_after);
-    const result = await apiRequest(env, principal, `/inboxes/${encodeURIComponent(inbox_id)}/messages?${query}`);
+  }, async ({ inbox_id, wait_seconds, ...filters }) => {
+    const query = messageQuery({ limit: '1', wait_seconds: String(wait_seconds), include: 'content', ...filters });
+    const result = await apiRequest(env, principal, `/v1/inboxes/${encodeURIComponent(inbox_id)}/messages?${query}`);
     if (result.response.status === 204) return toolText({ timed_out: true, message: 'No matching email arrived before the wait ended.' });
     if (!result.response.ok) return toolText(result.payload, true);
     const payload = result.payload as ApiEnvelope<unknown[]>;
@@ -337,7 +367,7 @@ function buildMcpServer(env: McpEnv, principal: Principal) {
     inputSchema: z.object({ message_id: z.string().min(1).max(100) }).strict(),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async ({ message_id }) => {
-    const result = await apiRequest(env, principal, `/messages/${encodeURIComponent(message_id)}`);
+    const result = await apiRequest(env, principal, `/v1/messages/${encodeURIComponent(message_id)}`);
     return toolText(messageResult(result.payload), !result.response.ok);
   });
 
@@ -347,18 +377,71 @@ function buildMcpServer(env: McpEnv, principal: Principal) {
     inputSchema: z.object({}).strict(),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async () => {
-    const result = await apiRequest(env, principal, '/usage');
+    const result = await apiRequest(env, principal, '/v1/usage');
     return toolText(result.payload, !result.response.ok);
   });
+
+  server.registerTool('get_health', {
+    title: 'Check InboxRhino API health',
+    description: 'Check whether the InboxRhino API is reachable.',
+    inputSchema: z.object({}).strict(),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, async () => {
+    const result = await apiRequest(env, principal, '/health');
+    return toolText(result.payload, !result.response.ok);
+  });
+
+  if (canWrite) registerWriteTools(server, env, principal);
   return server;
+}
+
+function registerWriteTools(server: McpServer, env: McpEnv, principal: Principal) {
+  server.registerTool('create_inbox', {
+    title: 'Create an InboxRhino inbox',
+    description: 'Create a receive-only test inbox in the signed-in organisation. Omit prefix for a generated address. Reuse the same idempotency_key if retrying this creation within 24 hours.',
+    inputSchema: z.object({
+      prefix: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{1,38}[A-Za-z0-9]$/).optional(),
+      idempotency_key: z.string().trim().min(8).max(200).regex(/^[\x20-\x7e]+$/).optional(),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, async ({ prefix, idempotency_key }) => {
+    const result = await apiRequest(env, principal, '/v1/inboxes', {
+      method: 'POST',
+      body: { prefix },
+      idempotencyKey: idempotency_key,
+    });
+    return toolText(result.payload, !result.response.ok);
+  });
+
+  server.registerTool('delete_inbox', {
+    title: 'Permanently delete an InboxRhino inbox',
+    description: 'Permanently delete the specified test inbox, all its retained emails and attachments, and its receiving address. Confirm the inbox with the user before calling.',
+    inputSchema: z.object({ inbox_id: z.string().min(1).max(100) }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, async ({ inbox_id }) => {
+    const result = await apiRequest(env, principal, `/v1/inboxes/${encodeURIComponent(inbox_id)}`, { method: 'DELETE' });
+    if (result.response.status === 204) return toolText({ deleted: true, inbox_id });
+    return toolText(result.payload, true);
+  });
+
+  server.registerTool('delete_email', {
+    title: 'Permanently delete an InboxRhino email',
+    description: 'Permanently delete one email and its attachments by message ID. Confirm the message with the user before calling.',
+    inputSchema: z.object({ message_id: z.string().min(1).max(100) }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, async ({ message_id }) => {
+    const result = await apiRequest(env, principal, `/v1/messages/${encodeURIComponent(message_id)}`, { method: 'DELETE' });
+    if (result.response.status === 204) return toolText({ deleted: true, message_id });
+    return toolText(result.payload, true);
+  });
 }
 
 async function mcpApiHandler(request: Request, env: McpEnv, rawContext: ExecutionContext) {
   const ctx = rawContext as ExecutionContext & { props: Principal; auth: { scope: string[] } };
-  if (!ctx.auth?.scope?.includes('inbox:read')) return new Response('insufficient_scope', { status: 403 });
+  if (!ctx.auth?.scope?.includes(READ_SCOPE)) return new Response('insufficient_scope', { status: 403 });
   if (!ctx.props?.userId || !ctx.props?.organisationId) return new Response('invalid_grant', { status: 401 });
   if (!['POST', 'GET', 'DELETE'].includes(request.method)) return new Response('Method not allowed', { status: 405 });
-  const server = buildMcpServer(env, ctx.props);
+  const server = buildMcpServer(env, ctx.props, ctx.auth.scope.includes(WRITE_SCOPE));
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true, maxRequestBodySize: 256_000 });
   await server.connect(transport);
   return transport.handleRequest(request);
@@ -374,8 +457,8 @@ function createOAuthProvider(env: McpEnv) {
     authorizeEndpoint: '/authorize',
     tokenEndpoint: '/oauth/token',
     clientRegistrationEndpoint: '/oauth/register',
-    scopesSupported: ['inbox:read', 'offline_access'],
-    requiredScopes: ['inbox:read'],
+    scopesSupported: [READ_SCOPE, WRITE_SCOPE, OFFLINE_SCOPE],
+    requiredScopes: [READ_SCOPE],
     accessTokenTTL: 3600,
     refreshTokenTTL: 2_592_000,
     clientIdMetadataDocumentEnabled: true,

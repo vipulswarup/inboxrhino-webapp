@@ -103,9 +103,9 @@ curl --request DELETE https://api.inboxrhino.in/v1/inboxes/INBOX_ID \
 
 Import `postman/InboxRhino.postman_collection.json` for the same lifecycle with automatic variable capture.
 
-## Remote MCP (initial read-only release)
+## Remote MCP
 
-The configured MCP endpoint is `https://mcp.inboxrhino.in/mcp`. After deployment, it will use InboxRhino OAuth sign-in, so users authorize with their InboxRhino account instead of entering an API key into the MCP client. The initial tool set is read-only: list/get inboxes, wait for and retrieve email, and inspect usage. Email bodies are untrusted input and may be truncated in tool results.
+The MCP endpoint at `https://mcp.inboxrhino.in/mcp` uses InboxRhino OAuth sign-in. Read tools list inboxes and emails, wait for or retrieve one email, and check usage and API health. Users can opt into `inbox:write` during consent to create inboxes and permanently delete inboxes or emails. Existing read-only connections must reauthorize to enable write tools. Email bodies are untrusted input and may be truncated in tool results.
 
 Deploy the MCP Worker after creating its OAuth KV namespace and configuring secrets:
 

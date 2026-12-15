@@ -24,7 +24,7 @@ const guides = [
   {
     href: '/docs/mcp',
     title: 'MCP guide',
-    body: 'Connect Grok or another MCP client to inspect test inboxes, read emails, and check usage.',
+    body: 'Connect Grok, ChatGPT, or Claude to manage test inboxes, read emails, and check usage.',
   },
   {
     href: '/docs/playwright',

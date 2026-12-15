@@ -19,9 +19,11 @@ Let a customer connect InboxRhino to a remote MCP client (Codex, Claude, and com
 | --- | --- | --- |
 | `list_inboxes` | `inbox:read` | Paginated active inbox list |
 | `get_inbox` | `inbox:read` | One owned inbox |
+| `list_emails` | `inbox:read` | Paginated message summaries with optional filters |
 | `wait_for_email` | `inbox:read` | Filtered long poll; return explicit timeout result |
 | `get_email` | `inbox:read` | One message; content returned only when explicitly requested |
 | `get_usage` | `inbox:read` | Current plan and quota usage |
+| `get_health` | `inbox:read` | Public API liveness response |
 | `create_inbox` | `inbox:write` | Optional validated prefix and idempotency key |
 | `delete_email` | `inbox:write` | Delete one message |
 | `delete_inbox` | `inbox:write` | Clearly describe that all retained messages are deleted |
@@ -48,8 +50,8 @@ Cloudflare Free is suitable for an initial low-volume deployment, subject to cur
 
 ## Build status
 
-- Implemented the hosted MCP Worker and OAuth provider endpoints, PKCE-based authorization and consent, Firebase browser handoff, signed API service requests, account/membership and standard quota rechecks, and five read-only tools.
-- Remaining: create/delete tools with write authorization, connected-grant management in the console, deployment namespace/secrets/domain setup, and live client verification in Codex and Claude.
+- Implemented the hosted MCP Worker and OAuth provider endpoints, PKCE-based authorization and consent, Firebase browser handoff, signed API service requests, and read tools. The create and delete tools are exposed only when the grant includes `inbox:write`, which users opt into on the consent page.
+- Remaining: connected-grant management in the console and live verification of the write tools in MCP clients.
 
 ## Build milestones
 
@@ -71,4 +73,4 @@ Cloudflare Free is suitable for an initial low-volume deployment, subject to cur
 
 ## Deployment gate
 
-The code is not deployed yet. Before deployment, provision the OAuth KV namespaces, replace the placeholder namespace IDs in `wrangler.mcp.jsonc`, set the same high-entropy `MCP_INTERNAL_SECRET` on both Workers, set the MCP Worker `FIREBASE_PROJECT_ID`, and configure the `mcp.inboxrhino.in` custom domain. Then verify an OAuth connection and the read-only tools in both Codex and Claude. The Firebase ID token is sent to the MCP Worker only in a one-use POST body and never appears in URLs or browser history.
+For a new environment, provision the OAuth KV namespaces, set the same high-entropy `MCP_INTERNAL_SECRET` on both Workers, set the MCP Worker `FIREBASE_PROJECT_ID`, and configure the MCP custom domain. Verify a read-only connection and a connection with write consent using a disposable test inbox. The Firebase ID token is sent to the MCP Worker only in a one-use POST body and never appears in URLs or browser history.
