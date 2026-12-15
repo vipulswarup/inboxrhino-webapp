@@ -6,6 +6,7 @@ const items = [
   { href: '/docs', label: 'Docs overview' },
   { href: '/docs/quickstart', label: 'API quickstart' },
   { href: '/docs/api', label: 'API reference' },
+  { href: '/docs/mcp', label: 'MCP guide' },
   { href: '/docs/playwright', label: 'Playwright email testing' },
   { href: '/docs/cypress', label: 'Cypress email testing' },
 ];

@@ -51,6 +51,7 @@ export default function ApiPage() {
       />
       <div>
         <h1 className="text-3xl font-bold tracking-[-0.03em]">API reference</h1>
+        <p className="mt-3 text-sm leading-6 text-stone-600">Using a chat client? See the <a href="/docs/mcp" className="font-bold text-[#0F3D3E] underline">MCP connection guide</a>.</p>
         <p className="mt-3 text-sm leading-6 text-stone-600">
           InboxRhino is a receive-only test-email API. Create an address, wait for a real inbound message, inspect it, then delete the inbox. There is no send endpoint, no org-wide message search, and no SDK. Call the API from tests, CI, or a backend — browser JavaScript on an arbitrary origin is blocked by CORS. New here? Start with the{' '}
           <a href="/docs/quickstart" className="font-bold text-[#0F3D3E]">

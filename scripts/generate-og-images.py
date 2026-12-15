@@ -46,6 +46,7 @@ PAGES = {
     '/docs': ('Docs', 'InboxRhino documentation', 'Quickstart, API reference and Playwright'),
     '/docs/quickstart': ('Docs', 'API quickstart', 'Create an inbox and assert the email in five minutes'),
     '/docs/api': ('Docs', 'API reference', 'Inboxes, messages and wait-for-message'),
+    '/docs/mcp': ('Docs', 'InboxRhino MCP', 'Connect to your test inboxes from chat'),
     '/docs/playwright': ('Docs', 'Playwright email testing', 'Signup, OTP and magic-link tests'),
     '/compare/tigrmail': ('Compare', 'InboxRhino vs Tigrmail', 'Receive-only test inbox APIs compared'),
     '/compare/mailosaur': ('Compare', 'Mailosaur alternative', 'InboxRhino vs Mailosaur for email tests'),

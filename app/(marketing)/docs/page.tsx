@@ -22,6 +22,11 @@ const guides = [
     body: 'Authentication, quotas, wait-for-message, errors, OpenAPI, and the Postman collection.',
   },
   {
+    href: '/docs/mcp',
+    title: 'MCP guide',
+    body: 'Connect Grok or another MCP client to inspect test inboxes, read emails, and check usage.',
+  },
+  {
     href: '/docs/playwright',
     title: 'Playwright email testing',
     body: 'Assert signup, OTP and password-reset mail from Playwright without a plugin.',

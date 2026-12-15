@@ -10,6 +10,7 @@ export const OG_IMAGE_PAGES: ReadonlySet<string> = new Set([
   '/docs',
   '/docs/quickstart',
   '/docs/api',
+  '/docs/mcp',
   '/docs/playwright',
   '/compare/tigrmail',
   '/compare/mailosaur',
