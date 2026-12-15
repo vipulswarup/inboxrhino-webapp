@@ -89,7 +89,7 @@ export function AdminConsole() {
     if (!firebaseUser) return;
     setBusy(true); setError('');
     try {
-      const result = await request('/auth/bootstrap', await getToken(true), null);
+      const result = await request('/auth/bootstrap', await getToken(true), null, { method: 'POST' });
       if (!result.enrolled && result.secret && result.otpauth_uri) setEnrollment({ secret: result.secret, uri: result.otpauth_uri });
       else setEnrollment(null);
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Admin verification failed.'); }
