@@ -60,7 +60,7 @@ function allPosts(): BlogPost[] {
       const fallbackSlug = filepath.split('/').pop()?.replace(/\.md$/, '') || 'post';
       return parsePost(raw, fallbackSlug);
     })
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => b.date.localeCompare(a.date) || b.slug.localeCompare(a.slug));
 }
 
 export function getAllPosts(): BlogPostMeta[] {

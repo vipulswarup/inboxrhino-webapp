@@ -24,6 +24,19 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!auth.session) return;
+    const requestedNext = new URLSearchParams(window.location.search).get('next');
+    if (requestedNext) {
+      try {
+        const destination = new URL(requestedNext, window.location.origin);
+        const handle = destination.searchParams.get('handle') ?? '';
+        if (destination.origin === window.location.origin && destination.pathname === '/mcp-connect' && /^[A-Za-z0-9_-]{32,160}$/.test(handle)) {
+          router.replace(`${destination.pathname}?handle=${encodeURIComponent(handle)}`);
+          return;
+        }
+      } catch {
+        // Invalid next destinations fall through to the normal console landing page.
+      }
+    }
     const host = window.location.hostname;
     router.replace(host === 'app.inboxrhino.in' || host.endsWith('.chatgpt.site') ? '/' : '/console');
   }, [auth.session, router]);

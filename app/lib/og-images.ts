@@ -19,4 +19,5 @@ export const OG_IMAGE_PAGES: ReadonlySet<string> = new Set([
   '/india',
   '/legal',
   '/blog/agentic-testing-email-flows',
+  '/blog/cypress-email-testing',
 ]);

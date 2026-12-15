@@ -8,17 +8,20 @@
   "scripts": {
     "dev": "vinext dev",
     "dev:worker": "WRANGLER_LOG_PATH=.wrangler/logs wrangler dev --config wrangler.backend.jsonc",
+    "dev:mcp": "WRANGLER_LOG_PATH=.wrangler/logs wrangler dev --config wrangler.mcp.jsonc",
     "build": "vinext build",
     "build:worker": "WRANGLER_LOG_PATH=.wrangler/logs wrangler deploy --dry-run --config wrangler.backend.jsonc --outdir dist-worker",
+    "build:mcp": "WRANGLER_LOG_PATH=.wrangler/logs wrangler deploy --dry-run --config wrangler.mcp.jsonc --outdir dist-mcp",
     "deploy:worker": "WRANGLER_LOG_PATH=.wrangler/logs wrangler deploy --config wrangler.backend.jsonc --keep-vars",
+    "deploy:mcp": "WRANGLER_LOG_PATH=.wrangler/logs wrangler deploy --config wrangler.mcp.jsonc --keep-vars",
     "deploy:mta-sts": "WRANGLER_LOG_PATH=.wrangler/logs wrangler deploy --config wrangler.mta-sts.jsonc",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build:worker",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build:worker && npm run build:mcp",
     "release:worker": "npm run check && npm run db:migrate:remote && npm run deploy:worker",
     "db:generate": "drizzle-kit generate --config drizzle.config.ts",
     "db:migrate:local": "WRANGLER_LOG_PATH=.wrangler/logs wrangler d1 migrations apply inboxrhino-prod --local --config wrangler.backend.jsonc",
     "db:migrate:remote": "WRANGLER_LOG_PATH=.wrangler/logs wrangler d1 migrations apply inboxrhino-prod --remote --config wrangler.backend.jsonc",
     "start": "vinext start",
-    "lint": "eslint . --ignore-pattern dist --ignore-pattern dist-worker --ignore-pattern .next --ignore-pattern .wrangler",
+    "lint": "eslint . --ignore-pattern dist --ignore-pattern dist-worker --ignore-pattern dist-mcp --ignore-pattern .next --ignore-pattern .wrangler",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
@@ -28,6 +31,8 @@
     "verify:launch": "node scripts/audit-launch.mjs"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.4.2",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "drizzle-orm": "^0.45.2",
     "firebase": "^11.10.0",
     "hono": "^4.13.13",
@@ -35,7 +40,8 @@
     "next": "16.4.2",
     "postal-mime": "^3.0.0",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.54.9",

@@ -32,6 +32,7 @@ const proseClassName = [
   '[&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-5',
   '[&_ol]:list-decimal [&_ol]:space-y-2 [&_ol]:pl-5',
   '[&_li]:leading-6',
+  '[&_img]:my-6 [&_img]:w-full [&_img]:rounded-2xl',
   '[&_pre]:mt-4 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-[#1C1917] [&_pre]:p-4 [&_pre]:text-xs [&_pre]:leading-5 [&_pre]:text-[#F7F4EF]',
   '[&_code]:rounded [&_code]:bg-[#1C1917]/8 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[0.9em]',
   '[&_pre_code]:bg-transparent [&_pre_code]:p-0',

@@ -17,6 +17,7 @@ export interface Env {
   RESEND_API_KEY?: string;
   ADMIN_ALERT_FROM?: string;
   ADMIN_TOTP_ENCRYPTION_KEY?: string;
+  MCP_INTERNAL_SECRET?: string;
 }
 
 export type AuthContext = {

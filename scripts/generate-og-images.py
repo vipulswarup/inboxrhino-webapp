@@ -55,6 +55,7 @@ PAGES = {
     '/india': ('India', 'INR billing and GST invoices', 'Test email API for Indian SaaS and QA teams'),
     '/legal': ('Legal', 'Privacy and terms', 'Receive-only inboxes with 30-day retention'),
     '/blog/agentic-testing-email-flows': ('Blog', 'Agentic testing of email flows', 'Signup, OTP and password reset'),
+    '/blog/cypress-email-testing': ('Blog', 'Cypress email testing', 'Verify signup, OTP and reset flows'),
 }
 
 

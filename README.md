@@ -103,6 +103,24 @@ curl --request DELETE https://api.inboxrhino.in/v1/inboxes/INBOX_ID \
 
 Import `postman/InboxRhino.postman_collection.json` for the same lifecycle with automatic variable capture.
 
+## Remote MCP (initial read-only release)
+
+The configured MCP endpoint is `https://mcp.inboxrhino.in/mcp`. After deployment, it will use InboxRhino OAuth sign-in, so users authorize with their InboxRhino account instead of entering an API key into the MCP client. The initial tool set is read-only: list/get inboxes, wait for and retrieve email, and inspect usage. Email bodies are untrusted input and may be truncated in tool results.
+
+Deploy the MCP Worker after creating its OAuth KV namespace and configuring secrets:
+
+```bash
+npx wrangler kv namespace create INBOXRHINO_MCP_OAUTH --config wrangler.mcp.jsonc
+npx wrangler kv namespace create INBOXRHINO_MCP_OAUTH_PREVIEW --config wrangler.mcp.jsonc
+npx wrangler secret put MCP_INTERNAL_SECRET --config wrangler.backend.jsonc
+npx wrangler secret put MCP_INTERNAL_SECRET --config wrangler.mcp.jsonc
+npx wrangler secret put FIREBASE_PROJECT_ID --config wrangler.mcp.jsonc
+```
+
+Set the first namespace ID in `wrangler.mcp.jsonc` under `kv_namespaces[0].id` and the second under `preview_id`. Generate one 32-byte random `MCP_INTERNAL_SECRET` (for example, `openssl rand -hex 32`) and enter the same value when Wrangler prompts for both Workers. Set `FIREBASE_PROJECT_ID` to the Firebase project ID used by the app. Do not deploy until those values and the `mcp.inboxrhino.in` custom domain are configured. The MCP Worker uses a service binding to `inboxrhino-api`; the API accepts MCP-originated `/v1` requests only when their HMAC signature is valid, then rechecks current organisation membership, account status, and standard API quotas.
+
+The web deployment must include the `/mcp-connect` route. Set `NEXT_PUBLIC_INBOXRHINO_MCP_URL` to the MCP origin for local or alternate deployments. Connect a client using the remote URL above; OAuth consent opens in the browser.
+
 ## Contract rules
 
 - `/v1` is backward compatible; breaking changes require a new versioned path.

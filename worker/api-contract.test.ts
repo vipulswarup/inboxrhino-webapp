@@ -6,6 +6,7 @@ import { load } from 'js-yaml';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app, cleanup, receiveEmail } from './index';
+import { adminApp } from './admin';
 import { verifyFirebaseIdToken } from './firebase-auth';
 import { reconciliationStatements } from '../scripts/reconcile-setup.mjs';
 vi.mock('./firebase-auth', () => ({ verifyFirebaseIdToken: vi.fn() }));
@@ -33,10 +34,13 @@ const executionContext = () =>
   }) as unknown as ExecutionContext;
 
 async function applyMigrations(db: D1Database) {
-  const names = ['0000_premium_penance.sql', '0001_foamy_meltdown.sql', '0002_optimal_korg.sql', '0003_optimal_psylocke.sql', '0004_auth_users.sql', '0005_access_codes.sql'];
+  const names = ['0000_premium_penance.sql', '0001_foamy_meltdown.sql', '0002_optimal_korg.sql', '0003_optimal_psylocke.sql', '0004_auth_users.sql', '0005_access_codes.sql', '0006_admin_analytics.sql'];
   for (const name of names) {
     const sql = await readFile(join(process.cwd(), 'migrations', name), 'utf8');
-    for (const statement of sql.split('--> statement-breakpoint').map((part) => part.trim()).filter(Boolean)) {
+    const statements = sql.includes('--> statement-breakpoint')
+      ? sql.split('--> statement-breakpoint').map((part) => part.trim()).filter(Boolean)
+      : sql.split(';').map((part) => part.trim()).filter(Boolean);
+    for (const statement of statements) {
       await db.prepare(statement).run();
     }
   }
@@ -127,7 +131,7 @@ describe('OpenAPI contract', () => {
           .map((method) => `${method.toUpperCase()} ${path.replaceAll(/\{[^}]+\}/g, ':id')}`),
       )
       .sort();
-    const implemented = app.routes
+    const implemented = [...app.routes, ...adminApp.routes.map((route) => ({ ...route, path: `/admin${route.path}` }))]
       .filter(
         (route) =>
           methods.has(route.method.toLowerCase()) &&

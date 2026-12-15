@@ -1,0 +1,48 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "inboxrhino-mcp",
+	"main": "worker/mcp.ts",
+	"compatibility_date": "2026-12-15",
+	"compatibility_flags": [
+		"nodejs_compat",
+		"global_fetch_strictly_public"
+	],
+	"workers_dev": true,
+	"dev": {
+		"port": 8788
+	},
+	"observability": {
+		"enabled": true,
+		"head_sampling_rate": 1
+	},
+	"vars": {
+		"MCP_PUBLIC_URL": "https://mcp.inboxrhino.in",
+		"AUTHORIZATION_ISSUER": "https://mcp.inboxrhino.in",
+		"APP_ORIGIN": "https://app.inboxrhino.in",
+		"ENVIRONMENT": "production"
+	},
+	"routes": [
+		{
+			"pattern": "mcp.inboxrhino.in",
+			"custom_domain": true
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "OAUTH_KV",
+			"id": "6da3f071981944a98d7f53aca5c423b5",
+			"preview_id": "83bc88fbe99a4d93bd944e14036d6e95"
+		}
+	],
+	"services": [
+		{
+			"binding": "INBOXRHINO_API",
+			"service": "inboxrhino-api"
+		}
+	],
+	"triggers": {
+		"crons": [
+			"23 2 * * *"
+		]
+	}
+}

@@ -1,9 +1,11 @@
 ---
 title: "Agentic Testing of Email Flows: Signup, OTP and Password Reset"
 description: Agentic testing needs an API-readable inbox for signup, password-reset, magic-links, and OTPs — plus a written test plan agents can follow.
-date: 2026-09-06
+date: 2026-12-15
 slug: agentic-testing-email-flows
 ---
+
+![Illustration of an AI agent testing a signup flow by receiving and verifying an email message](/blog/agentic-email-flow-testing.jpg)
 
 By now we have all head the phrase "Vibe Coding". It is an unfortunate, and somewhat derogatory, term for the practice of using AI agents to write code. In this article I want to speak about "Vibe Testing" - but I will call it "Agentic Testing" to differentiate it from the casual feel of "Vibe Coding". In reality, serious engineers using AI agents with full control - asking them to do specific tasks, with proper conditions specified for considering the output as acceptable. Similarly, in agentic testing, we should specify exact test cases with success conditions and testing steps clearly specified (just like we would do, when giving a test plan to human testers).
 
