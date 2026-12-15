@@ -160,7 +160,10 @@ adminApp.post('/auth/confirm-totp', async (c) => {
 });
 
 adminApp.use('/*', async (c, next) => {
-  if (c.req.path.startsWith('/auth/')) return next();
+  // When mounted at /admin, Hono may expose the full path here. Keep the
+  // bootstrap and TOTP enrollment endpoints reachable before an admin session
+  // exists, regardless of whether the mount prefix is present.
+  if (c.req.path.startsWith('/auth/') || c.req.path.startsWith('/admin/auth/')) return next();
   let id;
   try { id = await identity(c); } catch { return jsonError(c, 401, 'authentication_required', 'Sign in again to access admin tools.'); }
   const sessionToken = c.req.header('X-Admin-Session') ?? '';
