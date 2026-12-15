@@ -18,7 +18,7 @@ type McpEnv = {
 };
 
 type Principal = { userId: string; organisationId: string; email: string; emailVerified: boolean };
-type ConsentTransaction = { authRequest: AuthRequest; principal?: Principal; createdAt: number };
+type ConsentTransaction = { authRequest: AuthRequest; browserBinding: string; principal?: Principal; createdAt: number };
 type ApiEnvelope<T> = { data: T; next_cursor?: string | null };
 
 const TXN_TTL_SECONDS = 600;
@@ -56,6 +56,12 @@ async function readTransaction(env: McpEnv, handle: string) {
   return env.OAUTH_KV.get<ConsentTransaction>(consentKey(handle), 'json');
 }
 
+function hasBrowserBinding(request: Request, handle: string, transaction: ConsentTransaction) {
+  const expected = `${COOKIE_NAME}-${handle}=${transaction.browserBinding}`;
+  return Boolean(transaction.browserBinding) &&
+    (request.headers.get('Cookie') ?? '').split(';').some((cookie) => cookie.trim() === expected);
+}
+
 async function startAuthorization(request: Request, env: McpEnv) {
   let authRequest: AuthRequest;
   let consent;
@@ -68,11 +74,13 @@ async function startAuthorization(request: Request, env: McpEnv) {
     return html(`<h1>Unable to connect</h1><p>${escapeHtml(message)}</p>`, 400);
   }
 
-  await env.OAUTH_KV.put(consentKey(consent.handle), JSON.stringify({ authRequest, createdAt: Date.now() } satisfies ConsentTransaction), {
+  const browserBinding = crypto.randomUUID();
+  await env.OAUTH_KV.put(consentKey(consent.handle), JSON.stringify({ authRequest, browserBinding, createdAt: Date.now() } satisfies ConsentTransaction), {
     expirationTtl: TXN_TTL_SECONDS,
   });
   const login = new URL('/mcp-connect', appOrigin(env));
   login.searchParams.set('handle', consent.handle);
+  consent.headers.append('Set-Cookie', `${COOKIE_NAME}-${consent.handle}=${browserBinding}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${TXN_TTL_SECONDS}`);
   consent.headers.set('Location', login.toString());
   consent.headers.set('Cache-Control', 'no-store');
   return new Response(null, { status: 302, headers: consent.headers });
@@ -91,8 +99,6 @@ async function continueAuthorization(request: Request, env: McpEnv) {
   if (request.method === 'OPTIONS') return new Response(null, { status: allowed ? 204 : 403, headers });
   if (!allowed) return json({ error: 'origin_not_allowed' }, 403, headers);
   if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')) return json({ error: 'invalid_content_type' }, 415, headers);
-  const cookie = request.headers.get('Cookie') ?? '';
-  if (!cookie.includes(`${COOKIE_NAME}=`)) return json({ error: 'authorization_flow_expired' }, 401, headers);
 
   let body: { handle?: unknown; id_token?: unknown };
   try {
@@ -107,6 +113,8 @@ async function continueAuthorization(request: Request, env: McpEnv) {
   }
   const transaction = await readTransaction(env, body.handle);
   if (!transaction || Date.now() - transaction.createdAt > TXN_TTL_SECONDS * 1000) return json({ error: 'authorization_flow_expired' }, 410, headers);
+
+  if (!hasBrowserBinding(request, body.handle, transaction)) return json({ error: 'authorization_flow_expired' }, 401, headers);
 
   let claims;
   try {
@@ -136,16 +144,13 @@ async function continueAuthorization(request: Request, env: McpEnv) {
   await env.OAUTH_KV.put(consentKey(body.handle), JSON.stringify({ ...transaction, principal } satisfies ConsentTransaction), {
     expirationTtl: Math.max(60, Math.ceil((TXN_TTL_SECONDS * 1000 - (Date.now() - transaction.createdAt)) / 1000)),
   });
-  headers.set('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(body.handle)}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${TXN_TTL_SECONDS}`);
   return json({ consent_url: `${env.MCP_PUBLIC_URL}/authorize/consent?handle=${encodeURIComponent(body.handle)}` }, 200, headers);
 }
 
 async function showConsent(request: Request, env: McpEnv) {
   const handle = new URL(request.url).searchParams.get('handle') ?? '';
-  const cookie = request.headers.get('Cookie') ?? '';
-  if (!cookie.includes(`${COOKIE_NAME}=${encodeURIComponent(handle)}`)) return html('<h1>Sign in again</h1><p>This authorization session expired or belongs to another browser.</p>', 401);
   const transaction = await readTransaction(env, handle);
-  if (!transaction?.principal) return html('<h1>Sign in required</h1><p>Return to the connection window and sign in to InboxRhino.</p>', 401);
+  if (!transaction?.principal || !hasBrowserBinding(request, handle, transaction)) return html('<h1>Sign in required</h1><p>Return to the connection window and sign in to InboxRhino.</p>', 401);
 
   let description;
   try {
@@ -165,10 +170,8 @@ async function showConsent(request: Request, env: McpEnv) {
 async function finishConsent(request: Request, env: McpEnv, deny = false) {
   const form = await request.formData();
   const handle = String(form.get('handle') ?? '');
-  const cookie = request.headers.get('Cookie') ?? '';
-  if (!cookie.includes(`${COOKIE_NAME}=${encodeURIComponent(handle)}`)) return html('<h1>Authorization expired</h1><p>Start the connection again in your MCP client.</p>', 401);
   const transaction = await readTransaction(env, handle);
-  if (!transaction?.principal) return html('<h1>Authorization expired</h1><p>Start the connection again in your MCP client.</p>', 401);
+  if (!transaction?.principal || !hasBrowserBinding(request, handle, transaction)) return html('<h1>Authorization expired</h1><p>Start the connection again in your MCP client.</p>', 401);
   try {
     if (deny || form.get('decision') === 'deny') {
       const denied = await env.OAUTH_PROVIDER.denyConsent(request, handle);
