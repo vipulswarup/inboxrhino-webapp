@@ -167,6 +167,16 @@ async function showConsent(request: Request, env: McpEnv) {
   return html(page);
 }
 
+function returnToClient(redirectTo: string, headers: Headers) {
+  const destination = escapeHtml(redirectTo);
+  headers.delete('Location');
+  return html(
+    `<h1>Return to your app</h1><p><a href="${destination}">Continue to ${escapeHtml(new URL(redirectTo).hostname)}</a></p>`,
+    200,
+    headers,
+  );
+}
+
 async function finishConsent(request: Request, env: McpEnv, deny = false) {
   const form = await request.formData();
   const handle = String(form.get('handle') ?? '');
@@ -177,8 +187,7 @@ async function finishConsent(request: Request, env: McpEnv, deny = false) {
     if (deny || form.get('decision') === 'deny') {
       const denied = await env.OAUTH_PROVIDER.denyConsent(request, handle);
       await env.OAUTH_KV.delete(`${consentKey(handle)}:verified`);
-      denied.headers.set('Cache-Control', 'no-store');
-      return new Response(null, { status: 302, headers: denied.headers });
+      return returnToClient(denied.redirectTo, denied.headers);
     }
     const scopes = form.getAll('scope').map(String);
     const approved = await env.OAUTH_PROVIDER.approveConsent(request, handle, { scope: scopes });
@@ -191,9 +200,7 @@ async function finishConsent(request: Request, env: McpEnv, deny = false) {
       props: { userId: principal.userId, organisationId: principal.organisationId },
     });
     await env.OAUTH_KV.delete(`${consentKey(handle)}:verified`);
-    approved.headers.set('Location', redirectTo);
-    approved.headers.set('Cache-Control', 'no-store');
-    return new Response(null, { status: 302, headers: approved.headers });
+    return returnToClient(redirectTo, approved.headers);
   } catch (error) {
     const message = error instanceof AuthorizationError ? error.description : 'Authorization could not be completed.';
     return html(`<h1>Unable to authorize</h1><p>${escapeHtml(message)}</p><p><a href="https://app.inboxrhino.in/console">Return to InboxRhino</a></p>`, 400);
