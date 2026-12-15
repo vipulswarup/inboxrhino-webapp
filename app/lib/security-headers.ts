@@ -8,7 +8,7 @@ const commonDirectives = [
   "style-src 'self' 'unsafe-inline' https://www.stork.ai",
   "img-src 'self' data: blob: https://www.google-analytics.com https://www.googletagmanager.com https://www.stork.ai https://*.convex.cloud https://*.googleusercontent.com",
   "font-src 'self' data: https://www.stork.ai",
-  "connect-src 'self' https://api.inboxrhino.in https://inboxrhino-prod.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com https://analytics.ahrefs.com https://cloudflareinsights.com https://challenges.cloudflare.com",
+  "connect-src 'self' https://api.inboxrhino.in https://mcp.inboxrhino.in https://inboxrhino-prod.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com https://analytics.ahrefs.com https://cloudflareinsights.com https://challenges.cloudflare.com",
   "frame-src https://challenges.cloudflare.com https://accounts.google.com https://inboxrhino-prod.firebaseapp.com",
   "worker-src 'self' blob:",
   "manifest-src 'self'",
