@@ -174,6 +174,7 @@ export default function PlaywrightPage() {
         .
       </p>
       <CompareFaq faqs={faqs} />
+      <p className="text-sm leading-6 text-stone-600">For a complete recovery flow, see <a className="font-bold text-[#0F3D3E]" href="/blog/playwright-password-reset-email-testing">how to test password reset emails with Playwright</a>.</p>
       <DocsPager />
     </article>
   );

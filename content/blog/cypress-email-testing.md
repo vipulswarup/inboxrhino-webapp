@@ -114,7 +114,7 @@ Do not blindly open the first URL found in an email. Messages may include unsubs
 
 For an OTP flow, extract the code according to the format your product sends, type it into the form, and assert successful verification. For example, if the email contains a six-digit code, a pattern such as `/\b(\d{6})\b/` can locate it. Keep the assertion tied to the actual message content, and fail with a clear message when no code is present. The inbox API returns parsed text and HTML; OTP extraction remains application-specific.
 
-Password-reset tests use the same lifecycle: create an inbox, request a reset, wait for a fresh message filtered by subject or sender, select the reset link, set a new password, then sign in with it. Test the expired-link and unknown-account cases separately so the email test does not become a bundle of unrelated assertions.
+Password-reset tests use the same lifecycle: create an inbox, request a reset, wait for a fresh message filtered by subject or sender, select the reset link, set a new password, then sign in with it. Test the expired-link and unknown-account cases separately so the email test does not become a bundle of unrelated assertions. For a complete reset example, see [how to test password reset emails with Playwright](/blog/playwright-password-reset-email-testing).
 
 ## Keep cleanup and CI predictable
 
